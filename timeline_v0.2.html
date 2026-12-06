@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TimeLine</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0f1117;--line:#1f2330;--ink:#eef0f6;--mute:#8890a3;--dim:#5c6378;
+--today:#7fe6f5;--week:#b8a6ff;--month:#8df0c6;--break:#ff9fcd}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg);color:var(--ink)}
+body{font:14px/1.45 "Manrope",system-ui,sans-serif;overflow-x:clip}
+.wrap{padding:20px clamp(14px,3vw,26px) 18px}
+header{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;padding-bottom:14px}
+.clock{font:600 clamp(38px,7.5vw,52px)/1 "Manrope",sans-serif;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.clock small{font-size:.38em;color:var(--dim);margin-left:4px;font-weight:500;letter-spacing:0}
+.date{text-align:right;font-weight:600;font-size:15px}
+.date span{display:block;font-weight:400;font-size:13px;color:var(--mute)}
+.row{padding:12px 0 4px;--c:var(--today)}
+.row.w{--c:var(--week)}.row.m{--c:var(--month)}.row.b{--c:var(--break)}
+.top{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:8px}
+.lbl{font-weight:600;font-size:14.5px;display:flex;align-items:center;gap:8px}
+.lbl::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--c);box-shadow:0 0 8px color-mix(in srgb,var(--c) 60%,transparent)}
+.left{font-weight:600;font-size:14px;color:var(--c);font-variant-numeric:tabular-nums;white-space:nowrap}
+.cells{display:grid;gap:4px}
+.c{height:14px;border-radius:7px;background:color-mix(in srgb,var(--c) 78%,var(--bg))}
+.c.done{background:color-mix(in srgb,var(--c) 10%,var(--bg))}
+.c.now{background:linear-gradient(90deg,color-mix(in srgb,var(--c) 10%,var(--bg)) var(--p),var(--c) var(--p));box-shadow:0 0 0 1px var(--c),0 0 10px color-mix(in srgb,var(--c) 45%,transparent);animation:pulse 2.6s ease-in-out infinite}
+.sub{display:flex;justify-content:space-between;gap:10px;margin-top:7px;font-size:12.5px;color:var(--mute)}
+.sub span:last-child{white-space:nowrap;font-variant-numeric:tabular-nums}
+.band,.days{display:grid;gap:4px;margin-top:6px}
+.band{grid-template-columns:repeat(24,minmax(0,1fr))}
+.seg{font-size:11.5px;color:var(--dim);border-top:2px solid var(--line);border-radius:1px;padding-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.seg.on{color:var(--ink);border-color:var(--c)}
+.days{grid-template-columns:repeat(7,minmax(0,1fr));font-size:11.5px;color:var(--dim);text-align:center}
+.days b{font-weight:600;color:var(--c)}
+.mo{display:grid;grid-template-columns:30px minmax(0,1fr);align-items:center;gap:8px}
+.mo+.mo{margin-top:4px}
+.mo i{font-style:normal;font-size:11.5px;color:var(--dim)}
+.gap{height:1px;background:var(--line);margin:8px 0 0}
+@keyframes pulse{50%{box-shadow:0 0 0 1px var(--c),0 0 16px color-mix(in srgb,var(--c) 65%,transparent)}}
+@media (prefers-reduced-motion:reduce){.c.now{animation:none}}
+@media (max-width:520px){.seg .t{display:none}.date span{display:none}.c{height:12px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+<div class="clock" id="clock">00:00<small>:00</small></div>
+<div class="date" id="date">Today<span></span></div>
+</header>
+<main id="rows" aria-live="off"></main>
+</div>
+<script>
+{
+const $=id=>document.getElementById(id);
+const pad=n=>String(n).padStart(2,'0');
+const DAY=864e5;
+const BREAK_S=new Date(2026,11,1),BREAK_MID=new Date(2027,0,1),BREAK_E=new Date(2027,1,1);
+const BLOCKS=[['Night',0,8],['Morning',8,12],['Afternoon',12,17],['Evening',17,21],['Wind-down',21,24]];
+const fmt=ms=>{const m=Math.max(0,Math.round(ms/6e4)),d=Math.floor(m/1440),h=Math.floor(m%1440/60),mi=m%60;return d>=7?d+' days':d>=1?d+'d '+h+'h':h?h+'h '+pad(mi)+'m':mi+'m';};
+const frac=(now,s,e)=>Math.min(1,Math.max(0,(now-s)/(e-s)));
+const pct=f=>Math.round((1-f)*100)+'% left';
+const cells=(n,f)=>`<div class="cells" style="grid-template-columns:repeat(${n},minmax(0,1fr))">`+Array.from({length:n},(_,i)=>{const a=i/n,b=(i+1)/n;if(f>=b)return '<div class="c done"></div>';if(f<=a)return '<div class="c"></div>';return `<div class="c now" style="--p:${((f-a)/(b-a)*100).toFixed(1)}%"></div>`;}).join('')+'</div>';
+const row=(cls,label,right,body,subL,subR)=>`<section class="row ${cls}"><div class="top"><span class="lbl">${label}</span><span class="left">${right}</span></div>${body}<div class="sub"><span>${subL}</span><span>${subR}</span></div></section>`;
+
+function render(now){
+const y=now.getFullYear(),mo=now.getMonth(),d=now.getDate();
+const ds=new Date(y,mo,d),de=new Date(y,mo,d+1),fd=frac(now,ds,de);
+const hr=now.getHours()+now.getMinutes()/60;
+const bi=BLOCKS.findIndex(s=>hr>=s[1]&&hr<s[2]),bl=BLOCKS[bi];
+const blockTxt=bi===0?'Night · Morning starts at 08:00':bi===4?'Wind-down · day ends at 24:00':`${bl[0]} · ends at ${pad(bl[2])}:00 · ${fmt(new Date(y,mo,d,bl[2])-now)} to go`;
+const band='<div class="band">'+BLOCKS.map((s,i)=>`<div class="seg${i===bi?' on':''}" style="grid-column:span ${s[2]-s[1]}">${i===0||i===4?'':s[0]+' '}<span class="t">${pad(s[1])}–${pad(s[2])}</span></div>`).join('')+'</div>';
+
+const wd=now.getDay(),ws=new Date(y,mo,d-wd),we=new Date(y,mo,d-wd+7),fw=frac(now,ws,we);
+const days='<div class="days">'+['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map((n,i)=>i===wd?`<b>${n}</b>`:`<span>${n}</span>`).join('')+'</div>';
+
+const ms=new Date(y,mo,1),me=new Date(y,mo+1,1),nd=Math.round((me-ms)/DAY),fm=frac(now,ms,me);
+const mname=now.toLocaleDateString('en-GB',{month:'long'});
+
+const before=now<BREAK_S,after=now>=BREAK_E;
+const fb=frac(now,BREAK_S,BREAK_E);
+const bRight=before?'Starts in '+fmt(BREAK_S-now):after?'Done':fmt(BREAK_E-now)+' left';
+const bSub=before?'1 Dec 2026 to 31 Jan 2027 · 62 days':after?'Break over':`Day ${Math.floor((now-BREAK_S)/DAY)+1} of 62`;
+const bBody=`<div class="mo"><i>Dec</i>${cells(31,frac(now,BREAK_S,BREAK_MID))}</div><div class="mo"><i>Jan</i>${cells(31,frac(now,BREAK_MID,BREAK_E))}</div>`;
+
+$('rows').innerHTML=
+row('','Today',fmt(de-now)+' left',cells(24,fd)+band,blockTxt,pct(fd))+
+row('w','This week',fmt(we-now)+' left',cells(7,fw)+days,`Day ${wd+1} of 7`,pct(fw))+
+row('m',mname,fmt(me-now)+' left',cells(nd,fm),`Day ${d} of ${nd}`,pct(fm))+
+row('b','Winter Break',bRight,bBody,bSub,before?'Starts 1 Dec':pct(fb));
+}
+
+let lastMin=-1;
+function tick(){
+const now=new Date();
+$('clock').innerHTML=`${pad(now.getHours())}:${pad(now.getMinutes())}<small>:${pad(now.getSeconds())}</small>`;
+$('date').innerHTML=`${now.toLocaleDateString('en-GB',{weekday:'long'})}<span>${now.toLocaleDateString('en-GB',{day:'numeric',month:'long',year:'numeric'})}</span>`;
+if(now.getMinutes()!==lastMin){lastMin=now.getMinutes();render(now);}
+}
+tick();
+setInterval(tick,1000);
+}
+</script>
+</body>
+</html>
